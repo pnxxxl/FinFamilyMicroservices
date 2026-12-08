@@ -1,0 +1,159 @@
+name: finfamily-finance
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: finfamily
+      POSTGRES_USER: finfamily
+      POSTGRES_PASSWORD: ${FINFAMILY_DB_PASSWORD:?Run scripts/setup.ps1}
+    volumes:
+      - core_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finfamily"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build: ./backend
+    environment:
+      POSTGRES_DB: finfamily
+      POSTGRES_USER: finfamily
+      POSTGRES_PASSWORD: ${FINFAMILY_DB_PASSWORD:?Run scripts/setup.ps1}
+      POSTGRES_HOST: db
+      DJANGO_SECRET_KEY: ${FINFAMILY_DJANGO_SECRET:?Run scripts/setup.ps1}
+      DJANGO_DEBUG: "1"
+      DJANGO_ALLOWED_HOSTS: "*"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+
+  frontend:
+    build: ./frontend
+    environment:
+      VITE_API_BASE: /api
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+
+  budget-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: budget
+      POSTGRES_USER: finance
+      POSTGRES_PASSWORD: ${FINFAMILY_DB_PASSWORD:?Run scripts/setup.ps1}
+    volumes:
+      - budget_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finance -d budget"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  payment-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: payment
+      POSTGRES_USER: finance
+      POSTGRES_PASSWORD: ${FINFAMILY_DB_PASSWORD:?Run scripts/setup.ps1}
+    volumes:
+      - payment_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finance -d payment"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  reminder-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: reminder
+      POSTGRES_USER: finance
+      POSTGRES_PASSWORD: ${FINFAMILY_DB_PASSWORD:?Run scripts/setup.ps1}
+    volumes:
+      - reminder_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finance -d reminder"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: demo
+      RABBITMQ_DEFAULT_PASS: ${FINFAMILY_RABBITMQ_PASSWORD:?Run scripts/setup.ps1}
+    ports:
+      - "127.0.0.1:15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  budget-service:
+    build: ./microservices/budget-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://budget-db:5432/budget
+      SPRING_DATASOURCE_USERNAME: finance
+      SPRING_DATASOURCE_PASSWORD: ${FINFAMILY_DB_PASSWORD:?Run scripts/setup.ps1}
+    depends_on:
+      budget-db:
+        condition: service_healthy
+
+  payment-service:
+    build: ./microservices/payment-service
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://payment-db:5432/payment
+      SPRING_DATASOURCE_USERNAME: finance
+      SPRING_DATASOURCE_PASSWORD: ${FINFAMILY_DB_PASSWORD:?Run scripts/setup.ps1}
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: demo
+      SPRING_RABBITMQ_PASSWORD: ${FINFAMILY_RABBITMQ_PASSWORD:?Run scripts/setup.ps1}
+      BUDGET_URL: http://budget-service:8080
+    depends_on:
+      payment-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      budget-service:
+        condition: service_started
+
+  reminder-service:
+    build: ./microservices/reminder-service
+    environment:
+      SPRING_R2DBC_URL: r2dbc:postgresql://reminder-db:5432/reminder
+      SPRING_R2DBC_USERNAME: finance
+      SPRING_R2DBC_PASSWORD: ${FINFAMILY_DB_PASSWORD:?Run scripts/setup.ps1}
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: demo
+      SPRING_RABBITMQ_PASSWORD: ${FINFAMILY_RABBITMQ_PASSWORD:?Run scripts/setup.ps1}
+    depends_on:
+      reminder-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  gateway:
+    image: nginx:1.27-alpine
+    ports:
+      - "8090:80"
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - frontend
+      - backend
+      - budget-service
+      - payment-service
+      - reminder-service
+
+volumes:
+  core_data:
+  budget_data:
+  payment_data:
+  reminder_data:

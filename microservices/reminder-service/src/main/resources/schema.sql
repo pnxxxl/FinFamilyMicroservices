@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS reminders (
+  payment_id UUID PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  title VARCHAR(120) NOT NULL,
+  due_date DATE NOT NULL,
+  status VARCHAR(30) NOT NULL DEFAULT 'PLANNED',
+  request_id VARCHAR(100) NOT NULL
+);

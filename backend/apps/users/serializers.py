@@ -13,9 +13,7 @@ class UserSerializer(serializers.ModelSerializer):
     def get_photo_url(self, obj):
         if not obj.photo:
             return ""
-        request = self.context.get("request")
-        url = obj.photo.url
-        return request.build_absolute_uri(url) if request else url
+        return obj.photo.url
 
 
 class FamilyMembershipSerializer(serializers.ModelSerializer):
